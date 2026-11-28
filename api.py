@@ -3,6 +3,7 @@ import time
 import random
 import polars
 import os
+from collections import deque
 
 class ChampionEntry:
     def __init__(self, name: str, apiId: int, embeddingId: int = -1):
@@ -17,7 +18,7 @@ class ChampionEntry:
 
 
 class MatchEntry:
-    def __init__(self, matchId, rTopId, bTopId, rJgId, bJgId, rMidId, bMidId, rBotId, bBotId, rSupId, bSupId, bWin, patchMinor):
+    def __init__(self, matchId, rTopId = -1, bTopId = -1, rJgId = -1, bJgId = -1, rMidId = -1, bMidId = -1, rBotId = -1, bBotId = -1, rSupId = -1, bSupId = -1, bWin =-1, patch = 0):
         self.matchId = matchId
         self.rTopId = rTopId
         self.bTopId = bTopId
@@ -30,7 +31,7 @@ class MatchEntry:
         self.rSupId = rSupId
         self.bSupId = bSupId
         self.bWin = bWin
-        self.patchMinor = patchMinor
+        self.patch = patch
 
 
 class ApiHandler:
@@ -38,7 +39,7 @@ class ApiHandler:
         self.session = requests.Session()
         self.session.headers.update({"X-Riot-Token": apiKey})
 
-    def getWithBackoff(self, url: str, maxRetries: int = 5, baseDelay: float = 1.0, maxDelay: float = 32.0):
+    def getWithBackoff(self, url: str, maxRetries: int = 15, baseDelay: float = 1.0, maxDelay: float = 32.0):
         for attempt in range(maxRetries + 1):
             response = self.session.get(url)
 
@@ -46,10 +47,16 @@ class ApiHandler:
                 return response
 
             if(attempt == maxRetries):
-                self.session.raise_for_status()
+                response.raise_for_status()
 
-            expBackoff = min(maxDelay, baseDelay * (2**attempt))
-            sleepTime = random.uniform(0, expBackoff)
+            sleepTime = 0
+
+            if(response.headers.get("Retry-After") is not None):
+                sleepTime = int(response.headers["Retry-After"]) + 1
+                
+            else:
+                expBackoff = min(maxDelay, baseDelay * (2**attempt))
+                sleepTime = random.uniform(0, expBackoff)
 
             time.sleep(sleepTime)
 
@@ -57,11 +64,11 @@ class ApiHandler:
         url = f"https://americas.api.riotgames.com/lol/match/v5/matches/{matchId}"
         return self.getWithBackoff(url).json()
 
-    def getMatchHistoryFromPuuid(self, puuid: str, start: int = 0, count: int = 20):
-        url = f"https://americas.api.riotgames.com/lol/match/v5/matches/by-puuid/{puuid}/ids?start={start}&count={count}"
+    def getMatchHistoryFromPuuid(self, puuid: str, start: int = 0, count: int = 100):
+        url = f"https://americas.api.riotgames.com/lol/match/v5/matches/by-puuid/{puuid}/ids?queue=420&start={start}&count={count}"
         return self.getWithBackoff(url).json()
 
-    def getPuuidFromTag(self, name: str, tag: int):
+    def getPuuidFromTag(self, name: str, tag:  int):
         url = f"https://americas.api.riotgames.com/riot/account/v1/accounts/by-riot-id/{name}/{tag}"
         responseJson = self.getWithBackoff(url).json()
         return responseJson["puuid"]
@@ -78,6 +85,93 @@ def writeMatchesToDB(filePath: str, matches: list[MatchEntry]):
     else:
         newDf.unique(subset=["matchId"]).write_parquet(filePath)
 
+
+def extractMatchEntryFromJson(matchJson):
+    RANKEDQUEUEID = 420
+    BLUETEAMID = 100
+    REDTEAMID = 200
+    if(int(matchJson["info"]["queueId"]) != RANKEDQUEUEID):
+        return
+
+    matchEntry = MatchEntry(matchJson["metadata"]["matchId"])
+    champDict = createChampionIds()
+
+    #iterate through each of the players
+    for player in matchJson["info"]["participants"]:
+        if(player["teamId"] == BLUETEAMID):
+            if(player["teamPosition"] == "TOP"):
+                matchEntry.bTopId = champDict[int(player["championId"])].embeddingId
+            elif(player["teamPosition"] == "JUNGLE"):
+                matchEntry.bJgId = champDict[int(player["championId"])].embeddingId
+            elif(player["teamPosition"] == "MIDDLE"):
+                matchEntry.bMidId = champDict[int(player["championId"])].embeddingId
+            elif(player["teamPosition"] == "BOTTOM"):
+                matchEntry.bBotId = champDict[int(player["championId"])].embeddingId
+            elif(player["teamPosition"] == "UTILITY"):
+                matchEntry.bSupId = champDict[int(player["championId"])].embeddingId
+
+        else:
+            if(player["teamPosition"] == "TOP"):
+                matchEntry.rTopId = champDict[int(player["championId"])].embeddingId
+            elif(player["teamPosition"] == "JUNGLE"):
+                matchEntry.rJgId = champDict[int(player["championId"])].embeddingId
+            elif(player["teamPosition"] == "MIDDLE"):
+                matchEntry.rMidId = champDict[int(player["championId"])].embeddingId
+            elif(player["teamPosition"] == "BOTTOM"):
+                matchEntry.rBotId = champDict[int(player["championId"])].embeddingId
+            elif(player["teamPosition"] == "UTILITY"):
+                matchEntry.rSupId = champDict[int(player["championId"])].embeddingId
+
+
+    matchEntry.bWin = bool(matchJson["info"]["participants"][0]["win"])
+    versionIndex = matchJson["info"]["gameVersion"].find(".")
+    versionIndex = matchJson["info"]["gameVersion"].find(".", versionIndex + 1)
+    matchEntry.patch = matchJson["info"]["gameVersion"][:versionIndex]
+
+    return matchEntry
+
+def addMatchesToQueue(apiHandler, matchJson, matchQueue):
+    for participant in matchJson["metadata"]["participants"]:
+        matchHistory = apiHandler.getMatchHistoryFromPuuid(participant)
+        for match in matchHistory:
+            matchQueue.append(match)
+
+
+def crawlMatches(apiHandler: ApiHandler, startingSeedPuuid: str, maxMatches: int = 10000):
+    matchQueue = deque()
+    matchIds = set()
+    matches = list()
+    seedMatchHistory = apiHandler.getMatchHistoryFromPuuid(startingSeedPuuid)
+    
+    for match in seedMatchHistory:
+        matchQueue.append(match)
+    
+    totalMatches = 0
+    while(len(matchQueue) != 0 and totalMatches <= maxMatches):
+        match = matchQueue.popleft()
+        if(match in matchIds):
+            continue
+        matchJson = apiHandler.getMatchFromMatchId(match) 
+        matchEntry = extractMatchEntryFromJson(matchJson)
+        if(matchJson["info"]["queueId"] != 420):
+            continue
+        if(matchJson["info"]["gameDuration"] < 300):
+            continue
+        if(matchEntry.patch != "16.23"):
+            continue
+        matchIds.add(matchJson["metadata"]["matchId"])
+        if(len(matchQueue) < maxMatches - totalMatches):
+            addMatchesToQueue(apiHandler, matchJson, matchQueue)
+        matches.append(matchEntry)
+
+        if(totalMatches % 1000 == 0):
+            writeMatchesToDB("matches.parquet", matches)
+            matches = list()
+
+        totalMatches += 1
+
+    
+    return matches
 
 def loadKey(fileName: str):
     with open(fileName, "r") as f:
@@ -96,7 +190,7 @@ def downLoadDragon(url: str):
             for chunk in response.iter_content(chunk_size=8192):
                 f.write(chunk)
 
-def createChapionIDs():
+def createChampionIds():
     championjson = requests.get("https://ddragon.leagueoflegends.com/cdn/16.23.1/data/en_US/champion.json").json()
     #print(championjson["data"])
     champDict = dict()
@@ -114,7 +208,7 @@ def createChapionIDs():
         champ.embeddingId = i
         champDict[champ.apiId] = champ
 
-    champDict[len(champDict)] = ChampionEntry(
+    champDict[-1] = ChampionEntry(
         name = "[EMPTY]",
         apiId = -1,
         embeddingId = len(champDict)
@@ -126,9 +220,8 @@ def createChapionIDs():
 if __name__ == "__main__":
     apiKey = loadKey("apiKey.txt")
     print(apiKey)
-    champDict = createChapionIDs()
+    champDict = createChampionIds()
     apiHandler = ApiHandler(apiKey)
     puuid = apiHandler.getPuuidFromTag("Drchopter", "NA1")
-    print(puuid)
-    matchList = apiHandler.getMatchHistoryFromPuuid(puuid)
-    print(apiHandler.getMatchFromMatchId(matchList[0])["info"]["queueId"])
+    matches = crawlMatches(apiHandler, puuid)
+    writeMatchesToDB("matches.parquet", matches)
