@@ -81,6 +81,7 @@ def writeMatchesToDB(filePath: str, matches: list[MatchEntry]):
     if os.path.exists(filePath):
         existingDf = polars.read_parquet(filePath)
         updatedDf = polars.concat([existingDf, newDf]).unique(subset=["matchId"])
+        print(f"Writing {len(matches)} entries to a database of size {len(updatedDf)}")
         updatedDf.write_parquet(filePath)
     else:
         newDf.unique(subset=["matchId"]).write_parquet(filePath)
@@ -123,7 +124,11 @@ def extractMatchEntryFromJson(matchJson):
                 matchEntry.rSupId = champDict[int(player["championId"])].embeddingId
 
 
-    matchEntry.bWin = bool(matchJson["info"]["participants"][0]["win"])
+    if(matchJson["info"]["participants"][0]["teamId"] == BLUETEAMID):
+        matchEntry.bWin = bool(matchJson["info"]["participants"][0]["win"])
+    else:
+        matchEntry.bWin = not bool(matchJson["info"]["participants"][0]["win"])
+
     versionIndex = matchJson["info"]["gameVersion"].find(".")
     versionIndex = matchJson["info"]["gameVersion"].find(".", versionIndex + 1)
     matchEntry.patch = matchJson["info"]["gameVersion"][:versionIndex]
@@ -164,14 +169,13 @@ def crawlMatches(apiHandler: ApiHandler, startingSeedPuuid: str, maxMatches: int
             addMatchesToQueue(apiHandler, matchJson, matchQueue)
         matches.append(matchEntry)
 
-        if(totalMatches % 1000 == 0):
+        if(totalMatches % 100 == 0):
             writeMatchesToDB("matches.parquet", matches)
             matches = list()
 
         totalMatches += 1
 
-    
-    return matches
+    writeMatchesToDB("matches.parquet", matches)
 
 def loadKey(fileName: str):
     with open(fileName, "r") as f:
@@ -223,5 +227,4 @@ if __name__ == "__main__":
     champDict = createChampionIds()
     apiHandler = ApiHandler(apiKey)
     puuid = apiHandler.getPuuidFromTag("Drchopter", "NA1")
-    matches = crawlMatches(apiHandler, puuid)
-    writeMatchesToDB("matches.parquet", matches)
+    crawlMatches(apiHandler, puuid)
