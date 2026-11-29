@@ -64,7 +64,7 @@ class ApiHandler:
         url = f"https://americas.api.riotgames.com/lol/match/v5/matches/{matchId}"
         return self.getWithBackoff(url).json()
 
-    def getMatchHistoryFromPuuid(self, puuid: str, start: int = 0, count: int = 100):
+    def getMatchHistoryFromPuuid(self, puuid: str, start: int = 0, count: int = 50):
         url = f"https://americas.api.riotgames.com/lol/match/v5/matches/by-puuid/{puuid}/ids?queue=420&start={start}&count={count}"
         return self.getWithBackoff(url).json()
 
@@ -86,6 +86,13 @@ def writeMatchesToDB(filePath: str, matches: list[MatchEntry]):
     else:
         newDf.unique(subset=["matchId"]).write_parquet(filePath)
 
+def getExistingIds(filePath: str):
+    matchIds = set()
+    df = polars.read_parquet(filePath)
+    for matchid in df["matchId"]:
+        matchIds.add(matchid)
+
+    return matchIds
 
 def extractMatchEntryFromJson(matchJson):
     RANKEDQUEUEID = 420
@@ -142,9 +149,9 @@ def addMatchesToQueue(apiHandler, matchJson, matchQueue):
             matchQueue.append(match)
 
 
-def crawlMatches(apiHandler: ApiHandler, startingSeedPuuid: str, maxMatches: int = 10000):
+def crawlMatches(apiHandler: ApiHandler, startingSeedPuuid: str, maxMatches: int = 10000, filePath: str = "matches.parquet"):
     matchQueue = deque()
-    matchIds = set()
+    matchIds = getExistingIds(filePath)
     matches = list()
     seedMatchHistory = apiHandler.getMatchHistoryFromPuuid(startingSeedPuuid)
     
@@ -170,7 +177,7 @@ def crawlMatches(apiHandler: ApiHandler, startingSeedPuuid: str, maxMatches: int
         matches.append(matchEntry)
 
         if(totalMatches % 100 == 0):
-            writeMatchesToDB("matches.parquet", matches)
+            writeMatchesToDB(filePath, matches)
             matches = list()
 
         totalMatches += 1
@@ -226,5 +233,5 @@ if __name__ == "__main__":
     print(apiKey)
     champDict = createChampionIds()
     apiHandler = ApiHandler(apiKey)
-    puuid = apiHandler.getPuuidFromTag("Drchopter", "NA1")
-    crawlMatches(apiHandler, puuid)
+    puuid = apiHandler.getPuuidFromTag("DrGoodWoody", "NA1")
+    crawlMatches(apiHandler, puuid, 33000)
