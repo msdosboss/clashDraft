@@ -16,19 +16,19 @@ class MatchDataset(Dataset):
         self.bWin = list()
 
         blue = torch.tensor(
-            df.select(["bTopId"], ["bJgId"], ["bMidId"], ["bBotId"], ["bSupId"]).to_numpy(),
+            matchesDF.select(["bTopId", "bJgId", "bMidId", "bBotId", "bSupId"]).to_numpy(),
             dtype=torch.long
         )
         red = torch.tensor(
-            df.select(["rTopId"], ["rJgId"], ["rMidId"], ["rBotId"], ["rSupId"]).to_numpy(),
+            matchesDF.select(["rTopId", "rJgId", "rMidId", "rBotId", "rSupId"]).to_numpy(),
             dtype=torch.long
         )
-        win = torch.tensor(df["bWin"].to_numpy, dtype=torch.float32)
+        win = torch.tensor(matchesDF["bWin"].to_numpy(), dtype=torch.float32)
 
         if(isTrain):
             #side swap, 2x training data
             self.blueIds = torch.cat([blue, red], dim=0)
-            self.red0Ids = torch.cat([red, blue], dim=0)
+            self.redIds = torch.cat([red, blue], dim=0)
             self.bWin = torch.cat([win, 1.0 - win], dim=0)
 
         else:
