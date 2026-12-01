@@ -2,3 +2,4 @@ venv/*
 apiKey.txt
 dragontail-*
 dragontail/*
+__pycache__/*
