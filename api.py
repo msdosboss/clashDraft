@@ -233,5 +233,5 @@ if __name__ == "__main__":
     print(apiKey)
     champDict = createChampionIds()
     apiHandler = ApiHandler(apiKey)
-    puuid = apiHandler.getPuuidFromTag("DrGoodWoody", "NA1")
+    puuid = apiHandler.getPuuidFromTag("Nightlily", "NA1")
     crawlMatches(apiHandler, puuid, 33000)

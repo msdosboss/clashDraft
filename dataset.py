@@ -15,6 +15,16 @@ class MatchDataset(Dataset):
         self.redIds = list()
         self.bWin = list()
 
+        role_cols = [
+            "bTopId", "bJgId", "bMidId", "bBotId", "bSupId",
+            "rTopId", "rJgId", "rMidId", "rBotId", "rSupId",
+        ]
+        matchesDF = matchesDF.filter(
+            polars.all_horizontal(
+                (polars.col(c) >= 0) & (polars.col(c) <= self.emptyId) for c in role_cols
+            )
+        )
+
         blue = torch.tensor(
             matchesDF.select(["bTopId", "bJgId", "bMidId", "bBotId", "bSupId"]).to_numpy(),
             dtype=torch.long
