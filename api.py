@@ -73,6 +73,33 @@ class ApiHandler:
         responseJson = self.getWithBackoff(url).json()
         return responseJson["puuid"]
 
+    def getRankFromPuuid(self, puuid: str):
+        romanToInt = {
+            "I": 1,
+            "II" : 2,
+            "III": 3,
+            "IV" : 4
+        }
+        url = f"https://na1.api.riotgames.com/lol/league/v4/entries/by-puuid/{puuid}"
+        # Prefer Solo/Duo, fallback to Flex, then unranked default
+        for targetQueue in ("RANKED_SOLO_5x5", "RANKED_FLEX_SR"):
+            for entry in entries:
+                if entry.get("queueType") == targetQueue:
+                    return entry["tier"], romanToInt[entry["rank"]]
+
+        return "SILVER", 2  # Default baseline if player has no ranked placements
+
+    #returns list[(apiId, score)]
+    def getChampMasteryFromPuuid(self, puuid: str, count: int) -> list[(int, int)]:
+        url = f"https://na1.api.riotgames.com/lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count={count}"
+        responseJson = self.getWithBackoff(url).json()
+        masteryList = list()
+        for entry in responseJson:
+            masteryList.append((entry["championId"], entry["championPoints"]))
+        return masteryList
+
+
+
 def writeMatchesToDB(filePath: str, matches: list[MatchEntry]):
     if not matches:
         return

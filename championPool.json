@@ -1,11 +1,89 @@
-{
-    "Drchopter":
-    [
+[
+    {
+        "Name": "Drchopter",
         "Mid":[
             "Qiyana", "Ekko", "Akali", "Orianna", "Ahri", "Viktor", "Hwei", "Vladimir", "Sylas"
         ],
         "Jungle":[
             "Jayce", "Viego", "Qiyana", "Zaahen"
+        ],
+        "roleOrder":[
+            "Mid", "Jungle"
+        ],
+        "roleScore":[
+            10, 6
         ]
-    ]
-}
+    },
+    {
+        "Name": "natech97",
+        "Top":[
+            "Chogath", "Teemo", "Mordekaiser", "Malphite", "Ornn", "Warwick", "Pantheon"
+        ],
+        "Mid":[
+            "Yasuo", "Veigar", "Xerath", "Swain", "Azir", "TwistedFate"
+        ],
+        "Sup":[
+            "Pyke", "Bard", "Lulu", "Thresh", "Swain", "Xerath"
+        ],
+        "roleOrder":[
+            "Top", "Mid", "Sup"
+        ],
+        "roleScore":[
+            8, 6, 6
+        ]
+    },
+    {
+        "Name": "LTABomber",
+        "Top":[
+            "Mordekaiser", "Sion", "Malphite", "Garen", "Darius"
+        ],
+        "Sup":[
+            "Sion", "Nautilus", "Lux", "Maokai"
+        ],
+        "Mid":[
+            "Sion"
+        ],
+        "roleOrder":[
+            "Top", "Sup", "Mid"
+        ],
+        "roleScore":[
+            9, 5, 1
+        ]
+    },
+    {
+        "Name": "Ugman4404",
+        "Jungle":[
+            "Skarner", "Ivern", "Chogath", "Lillia"
+        ],
+        "Sup":[
+            "Nami", "Senna", "Janna", "Soraka", "Nautilus", "TahmKench"
+        ],
+        "Bot":[
+            "Senna", "Smolder", "Ashe"
+        ],
+        "roleOrder":[
+            "Jungle", "Sup", "Bot"
+        ],
+        "roleScore":[
+            9, 5, 2
+        ]
+    },
+    {
+        "Name": "OrcaWorshiper54",
+        "Bot":[
+            "Twitch", "Jhin", "Ashe", "Xayah", "Lux"
+        ],
+        "Top":[
+            "Aatrox", "Ornn", "Garen", "Jax"
+        ],
+        "Jungle":[
+            "Aatrox", "Warwick", "Lillia", "Nunu"
+        ],
+        "roleOrder":[
+            "Bot", "Top", "Jungle"
+        ],
+        "roleScore":[
+            8, 5, 4
+        ]
+    }
+]

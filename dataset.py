@@ -19,6 +19,7 @@ class MatchDataset(Dataset):
             "bTopId", "bJgId", "bMidId", "bBotId", "bSupId",
             "rTopId", "rJgId", "rMidId", "rBotId", "rSupId",
         ]
+        #Remove non complete entries
         matchesDF = matchesDF.filter(
             polars.all_horizontal(
                 (polars.col(c) >= 0) & (polars.col(c) <= self.emptyId) for c in role_cols
