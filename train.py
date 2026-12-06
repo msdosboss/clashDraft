@@ -43,6 +43,8 @@ if __name__ == "__main__":
     valdDataset = MatchDataset(matchDF[trainIndex:valdIndex], isTrain = False)
     testDataset = MatchDataset(matchDF[valdIndex:], isTrain = False)
 
+    print(f"len of trainDataset{len(trainDataset)}")
+
     pin = torch.cuda.is_available()
     trainDataLoader = DataLoader(
         trainDataset,
