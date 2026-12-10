@@ -5,6 +5,9 @@ import polars
 import os
 from collections import deque
 
+RANKEDQUEUEID = 420
+CLASHQUEUEID = 700
+
 class ChampionEntry:
     def __init__(self, name: str, apiId: int, embeddingId: int = -1):
         self.name = name
@@ -43,6 +46,10 @@ class ApiHandler:
         for attempt in range(maxRetries + 1):
             response = self.session.get(url)
 
+            if(response.status_code == 401):
+                print("apiKey has expired")
+                return None
+
             if(response.status_code != 429):
                 return response
 
@@ -58,14 +65,16 @@ class ApiHandler:
                 expBackoff = min(maxDelay, baseDelay * (2**attempt))
                 sleepTime = random.uniform(0, expBackoff)
 
+            print("API Sleep")
             time.sleep(sleepTime)
+            print("API Awake")
 
     def getMatchFromMatchId(self, matchId: str):
         url = f"https://americas.api.riotgames.com/lol/match/v5/matches/{matchId}"
         return self.getWithBackoff(url).json()
 
-    def getMatchHistoryFromPuuid(self, puuid: str, start: int = 0, count: int = 50):
-        url = f"https://americas.api.riotgames.com/lol/match/v5/matches/by-puuid/{puuid}/ids?queue=420&start={start}&count={count}"
+    def getMatchHistoryFromPuuid(self, puuid: str, start: int = 0, count: int = 50, queueId: int = RANKEDQUEUEID):
+        url = f"https://americas.api.riotgames.com/lol/match/v5/matches/by-puuid/{puuid}/ids?queue={queueId}&start={start}&count={count}"
         return self.getWithBackoff(url).json()
 
     def getPuuidFromTag(self, name: str, tag:  int):
@@ -122,7 +131,6 @@ def getExistingIds(filePath: str):
     return matchIds
 
 def extractMatchEntryFromJson(matchJson):
-    RANKEDQUEUEID = 420
     BLUETEAMID = 100
     REDTEAMID = 200
     if(int(matchJson["info"]["queueId"]) != RANKEDQUEUEID):

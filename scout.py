@@ -2,6 +2,8 @@ from api import createChampionIds
 import polars
 from api import ApiHandler
 from api import loadKey
+from api import RANKEDQUEUEID
+from api import CLASHQUEUEID
 
 tierDict = {
     "IRON" : 0,
@@ -16,15 +18,71 @@ tierDict = {
     "CHALLENGER": 90
 }
 
+def createEmptyPickRateDict():
+    pickRateDict = {
+        "Top": dict(),
+        "Jungle": dict(),
+        "Mid": dict(),
+        "Bot": dict(),
+        "Sup": dict()
+    }
+    for role in pickRateDict:
+        for entry in champDict:
+            if(entry == -1):
+                continue
+            pickRateDict[role][entry] = 0
+
+    return pickRateDict
+
+#Don't want to make excessive http requests, so I just do this once
 champDict = createChampionIds()
 
-def banScore(numOfGames: int, winRate: float, tier: str, rank: int):
+class IndividualReport:
+    def __init__(self, puuid: str):
+        self.puuid = puuid
+        self.roleCounts = {"Top": 0, "Jungle": 0, "Mid": 0, "Bot": 0, "Sup": 0}
+        self.champCounts = createEmptyPickRateDict()
+        self.roleProbDict = {"Top": 0.0, "Jungle": 0.0, "Mid": 0.0, "Bot": 0.0, "Sup": 0.0}
+        self.pickRateDict = createEmptyPickRateDict()
+        self.masteryList = []
+        self.totalGames = 0
+
+    def addEntry(self, role: str, champ: int):
+        self.totalGames += 1
+        self.roleCounts[role] += 1
+        self.champCounts[role][champ] += 1
+
+        # Recompute all proportions cleanly from current counts
+        for r in self.roleCounts:
+            self.roleProbDict[r] = self.roleCounts[r] / self.totalGames
+            for c in self.champCounts[r]:
+                self.pickRateDict[r][c] = self.champCounts[r][c] / self.totalGames
+
+    def updateProbDict(self):
+        if(self.totalGames == 0):
+            return
+        numOfGamesPerRole = {
+            "Top": 0,
+            "Jungle" : 0,
+            "Mid" : 0,
+            "Bot" : 0,
+            "Sup" : 0,
+        }
+        for role in self.pickRateDict:
+            for entry in self.pickRateDict[role]:
+                numOfGamesPerRole[role] += self.pickRateDict[role][entry]
+
+        for role in self.roleProbDict:
+            self.roleProbDict[role] = numOfGamesPerRole[role]
+
+"""def banScore(numOfGames: int, winRate: float, tier: str, rank: int):
     #Ex/ Gold 2 = 35
     rankWeight = tierDict[tier] + ((4 - rank) * 2.5)
     winRateWeight = 10000
     winRateMod = winRate - 0.5
     banScore = ((numOfGames * pow(rankWeight, 2)) + winRateWeight * winRateMod) + numOfGames
     return banScore
+"""
 
 #Returns Dict in form of dict[ROLE][APIID] (Not embeddingID)
 def globalPickRate(fileName: str):
@@ -43,18 +101,8 @@ def globalPickRate(fileName: str):
             (polars.col(c) >= 0) & (polars.col(c) <= champDict[-1].embeddingId) for c in role_cols
         )
     )
-    pickRateDict = {
-        "Top": dict(),
-        "Jungle": dict(),
-        "Mid": dict(),
-        "Bot": dict(),
-        "Sup": dict()
-    }
-    for role in pickRateDict:
-        for entry in champDict:
-            if(entry == -1):
-                continue
-            pickRateDict[role][entry] = 0
+
+    pickRateDict = createEmptyPickRateDict()
 
     for rTopPick, bTopPick in zip(df["rTopId"], df["bTopId"]):
         pickRateDict["Top"][embeddingToApi[rTopPick]] += 1
@@ -83,13 +131,43 @@ def globalPickRate(fileName: str):
 
     return pickRateDict
 
-def buildEnemyScoutReport(apiHandler, enemyPuuids, globalPickRate):
-    champsMastery = list()
-    for puuid in enemyPuuids:
-        champsMastery.append(apiHandler.getChampMasteryFromPuuid(puuid, 10))
+def findPlayerIndex(matchJson, puuid):
+    for i in range(10):
+        if(matchJson["metadata"]["participants"][i] == puuid):
+            return i
 
-    print(champsMastery)
-    
+    return -1
+
+def buildEnemyScoutReport(apiHandler, enemyPuuids, globalPickRate):
+    scoutReport = dict()
+    numOfRankedGames = 30
+    numOfClashGames = 15
+    startGame = 0
+    apiToKeys = {
+        "TOP" : "Top",
+        "JUNGLE": "Jungle",
+        "MIDDLE": "Mid",
+        "BOTTOM": "Bot",
+        "UTILITY" : "Sup"
+    }
+    for enemyPuuid in enemyPuuids:
+        scoutReport[enemyPuuid] = IndividualReport(enemyPuuid)
+        scoutReport[enemyPuuid].masteryList = apiHandler.getChampMasteryFromPuuid(enemyPuuid, 10)
+        rankedMatchesList = apiHandler.getMatchHistoryFromPuuid(enemyPuuid, startGame, numOfRankedGames, RANKEDQUEUEID)
+        clashMatchesList = apiHandler.getMatchHistoryFromPuuid(enemyPuuid, startGame, numOfClashGames, CLASHQUEUEID)
+
+        for match in set(rankedMatchesList + clashMatchesList):
+            matchJson = apiHandler.getMatchFromMatchId(match)
+            playerIndex = findPlayerIndex(matchJson, enemyPuuid)
+            #Roles don't get assigned on remake
+            pos = matchJson["info"]["participants"][playerIndex].get("teamPosition")
+            if pos not in apiToKeys:
+                continue
+            role = apiToKeys[pos]
+            champApiId = matchJson["info"]["participants"][playerIndex]["championId"]
+            scoutReport[enemyPuuid].addEntry(role, champApiId)
+
+    return scoutReport
 
 def tagToPuuids(apiHandler, nameList, tagList):
     puuids = list()
@@ -117,4 +195,5 @@ if __name__ == "__main__":
     ]
     puuidsList = tagToPuuids(apiHandler, nameList, tagList)
     pickRateDict = globalPickRate("matches.parquet")
-    buildEnemyScoutReport(apiHandler, puuidsList, pickRateDict)
+    scoutReport = buildEnemyScoutReport(apiHandler, puuidsList, pickRateDict)
+    print(scoutReport[puuidsList[0]].roleProbDict)
