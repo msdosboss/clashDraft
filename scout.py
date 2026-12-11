@@ -44,7 +44,9 @@ class IndividualReport:
         self.champCounts = createEmptyPickRateDict()
         self.roleProbDict = {"Top": 0.0, "Jungle": 0.0, "Mid": 0.0, "Bot": 0.0, "Sup": 0.0}
         self.pickRateDict = createEmptyPickRateDict()
+        self.finalPickDistribution = createEmptyPickRateDict()
         self.masteryList = []
+        self.normMasteryDict = {}
         self.totalGames = 0
 
     def addEntry(self, role: str, champ: int):
@@ -74,6 +76,23 @@ class IndividualReport:
 
         for role in self.roleProbDict:
             self.roleProbDict[role] = numOfGamesPerRole[role]
+
+    def addMastery(masteryList: list):
+        self.masteryList = masteryList
+        totalMasteryScore = 0
+        for entry in masteryList:
+            totalMasteryScore += entry[1]
+        for entry in masteryList:
+            self.normMasteryDict[entry[0]] = entry[1] / totalMasteryScore
+
+    def finalizePrior(globalPickRate):
+        for role in self.finalPickDistribution:
+            for champ in self.finalPickDistribution[role]:
+                if(champ in self.normMasteryDict):
+                    self.finalPickDistribution[role][champ] = 0.65 * pickRateDict[role][champ] + 0.25 * self.normMasteryDict[champ] + 0.1 * globalPickRate[role][champ]
+                else:
+                    self.finalPickDistribution = 0.65 * pickRateDict[role][champ] + 0.1 * globalPickRate[role][champ]
+
 
 """def banScore(numOfGames: int, winRate: float, tier: str, rank: int):
     #Ex/ Gold 2 = 35
@@ -152,7 +171,7 @@ def buildEnemyScoutReport(apiHandler, enemyPuuids, globalPickRate):
     }
     for enemyPuuid in enemyPuuids:
         scoutReport[enemyPuuid] = IndividualReport(enemyPuuid)
-        scoutReport[enemyPuuid].masteryList = apiHandler.getChampMasteryFromPuuid(enemyPuuid, 10)
+        scoutReport[enemyPuuid].addMastery(apiHandler.getChampMasteryFromPuuid(enemyPuuid, 10))
         rankedMatchesList = apiHandler.getMatchHistoryFromPuuid(enemyPuuid, startGame, numOfRankedGames, RANKEDQUEUEID)
         clashMatchesList = apiHandler.getMatchHistoryFromPuuid(enemyPuuid, startGame, numOfClashGames, CLASHQUEUEID)
 
@@ -166,6 +185,8 @@ def buildEnemyScoutReport(apiHandler, enemyPuuids, globalPickRate):
             role = apiToKeys[pos]
             champApiId = matchJson["info"]["participants"][playerIndex]["championId"]
             scoutReport[enemyPuuid].addEntry(role, champApiId)
+
+        scoutReport[enemyPuuid].finalizePrior(globalPickRate)
 
     return scoutReport
 
