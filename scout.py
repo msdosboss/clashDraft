@@ -1,5 +1,8 @@
-from api import createChampionIds
 import polars
+import json
+import itertools
+from pathlib import Path
+from api import createChampionIds
 from api import ApiHandler
 from api import loadKey
 from api import RANKEDQUEUEID
@@ -38,8 +41,9 @@ def createEmptyPickRateDict():
 champDict = createChampionIds()
 
 class IndividualReport:
-    def __init__(self, puuid: str):
+    def __init__(self, puuid: str, name: str):
         self.puuid = puuid
+        self.name = name
         self.roleCounts = {"Top": 0, "Jungle": 0, "Mid": 0, "Bot": 0, "Sup": 0}
         self.champCounts = createEmptyPickRateDict()
         self.roleProbDict = {"Top": 0.0, "Jungle": 0.0, "Mid": 0.0, "Bot": 0.0, "Sup": 0.0}
@@ -48,6 +52,29 @@ class IndividualReport:
         self.masteryList = []
         self.normMasteryDict = {}
         self.totalGames = 0
+
+    @classmethod
+    def from_dict(cls, data: dict):
+        obj = cls(data["puuid"], data["name"])
+        obj.roleCounts = data["roleCounts"]
+        # JSON converts int dict keys to strings; convert champion IDs back to int
+        obj.champCounts = {
+            role: {int(champ): count for champ, count in champs.items()}
+            for role, champs in data["champCounts"].items()
+        }
+        obj.roleProbDict = data["roleProbDict"]
+        obj.pickRateDict = {
+            role: {int(champ): rate for champ, rate in champs.items()}
+            for role, champs in data["pickRateDict"].items()
+        }
+        obj.finalPickDistribution = {
+            role: {int(champ): prob for champ, prob in champs.items()}
+            for role, champs in data["finalPickDistribution"].items()
+        }
+        obj.masteryList = data["masteryList"]
+        obj.normMasteryDict = {int(champ): score for champ, score in data["normMasteryDict"].items()}
+        obj.totalGames = data["totalGames"]
+        return obj
 
     def addEntry(self, role: str, champ: int):
         self.totalGames += 1
@@ -77,7 +104,7 @@ class IndividualReport:
         for role in self.roleProbDict:
             self.roleProbDict[role] = numOfGamesPerRole[role]
 
-    def addMastery(masteryList: list):
+    def addMastery(self, masteryList: list):
         self.masteryList = masteryList
         totalMasteryScore = 0
         for entry in masteryList:
@@ -85,13 +112,13 @@ class IndividualReport:
         for entry in masteryList:
             self.normMasteryDict[entry[0]] = entry[1] / totalMasteryScore
 
-    def finalizePrior(globalPickRate):
+    def finalizePrior(self, globalPickRate):
         for role in self.finalPickDistribution:
             for champ in self.finalPickDistribution[role]:
                 if(champ in self.normMasteryDict):
-                    self.finalPickDistribution[role][champ] = 0.65 * pickRateDict[role][champ] + 0.25 * self.normMasteryDict[champ] + 0.1 * globalPickRate[role][champ]
+                    self.finalPickDistribution[role][champ] = 0.65 * self.pickRateDict[role][champ] + 0.25 * self.normMasteryDict[champ] + 0.1 * globalPickRate[role][champ]
                 else:
-                    self.finalPickDistribution = 0.65 * pickRateDict[role][champ] + 0.1 * globalPickRate[role][champ]
+                    self.finalPickDistribution[role][champ] = 0.65 * self.pickRateDict[role][champ] + 0.1 * globalPickRate[role][champ]
 
 
 """def banScore(numOfGames: int, winRate: float, tier: str, rank: int):
@@ -157,7 +184,7 @@ def findPlayerIndex(matchJson, puuid):
 
     return -1
 
-def buildEnemyScoutReport(apiHandler, enemyPuuids, globalPickRate):
+def buildEnemyScoutReport(apiHandler, enemyPuuids, nameList, globalPickRate):
     scoutReport = dict()
     numOfRankedGames = 30
     numOfClashGames = 15
@@ -169,8 +196,8 @@ def buildEnemyScoutReport(apiHandler, enemyPuuids, globalPickRate):
         "BOTTOM": "Bot",
         "UTILITY" : "Sup"
     }
-    for enemyPuuid in enemyPuuids:
-        scoutReport[enemyPuuid] = IndividualReport(enemyPuuid)
+    for enemyPuuid, name in zip(enemyPuuids, nameList):
+        scoutReport[enemyPuuid] = IndividualReport(enemyPuuid, name)
         scoutReport[enemyPuuid].addMastery(apiHandler.getChampMasteryFromPuuid(enemyPuuid, 10))
         rankedMatchesList = apiHandler.getMatchHistoryFromPuuid(enemyPuuid, startGame, numOfRankedGames, RANKEDQUEUEID)
         clashMatchesList = apiHandler.getMatchHistoryFromPuuid(enemyPuuid, startGame, numOfClashGames, CLASHQUEUEID)
@@ -190,12 +217,33 @@ def buildEnemyScoutReport(apiHandler, enemyPuuids, globalPickRate):
 
     return scoutReport
 
+def mapToRoles(scoutReport):
+    roleMapDict = dict()
+
+    roles = list(scoutReport[list(scoutReport.keys())[0]].roleProbDict.keys())
+    bestScore = 0
+    bestAssignment = list()
+
+    for rolePerm in itertools.permutations(roles):
+        totalScore = sum(player.roleProbDict[role] for player, role in zip(scoutReport.values(), rolePerm))
+
+        if(totalScore > bestScore):
+            bestScore = totalScore
+            bestAssignment = list()
+            for report, role in zip(scoutReport.values(), rolePerm):
+                bestAssignment.append((report.puuid, report.name, role))
+
+    return bestAssignment
+
+
 def tagToPuuids(apiHandler, nameList, tagList):
     puuids = list()
     for name, tag in zip(nameList, tagList):
         puuids.append(apiHandler.getPuuidFromTag(name, tag))
 
     return puuids
+
+
 
 if __name__ == "__main__":
     apiKey = loadKey("apiKey.txt")
@@ -214,7 +262,21 @@ if __name__ == "__main__":
         "NA1",
         "NA1"
     ]
+    fileName = "scoutReport.json"
     puuidsList = tagToPuuids(apiHandler, nameList, tagList)
     pickRateDict = globalPickRate("matches.parquet")
-    scoutReport = buildEnemyScoutReport(apiHandler, puuidsList, pickRateDict)
-    print(scoutReport[puuidsList[0]].roleProbDict)
+    filePath = Path(fileName)
+    if(filePath.exists()):
+        with open(fileName, "r") as f:
+            rawData = json.load(f)
+        scoutReport = {
+            puuid: IndividualReport.from_dict(report_data)
+            for puuid, report_data in rawData.items()
+        }
+
+    else:
+        scoutReport = buildEnemyScoutReport(apiHandler, puuidsList, nameList, pickRateDict)
+        with open(fileName, "w", encoding="utf-8") as f:
+            json.dump(scoutReport, f, default=lambda o: o.__dict__, indent=4)
+    bestAssignment = mapToRoles(scoutReport)
+    print(bestAssignment)
