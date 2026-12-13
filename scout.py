@@ -87,23 +87,6 @@ class IndividualReport:
             for c in self.champCounts[r]:
                 self.pickRateDict[r][c] = self.champCounts[r][c] / self.totalGames
 
-    def updateProbDict(self):
-        if(self.totalGames == 0):
-            return
-        numOfGamesPerRole = {
-            "Top": 0,
-            "Jungle" : 0,
-            "Mid" : 0,
-            "Bot" : 0,
-            "Sup" : 0,
-        }
-        for role in self.pickRateDict:
-            for entry in self.pickRateDict[role]:
-                numOfGamesPerRole[role] += self.pickRateDict[role][entry]
-
-        for role in self.roleProbDict:
-            self.roleProbDict[role] = numOfGamesPerRole[role]
-
     def addMastery(self, masteryList: list):
         self.masteryList = masteryList
         totalMasteryScore = 0
@@ -115,10 +98,14 @@ class IndividualReport:
     def finalizePrior(self, globalPickRate):
         for role in self.finalPickDistribution:
             for champ in self.finalPickDistribution[role]:
-                if(champ in self.normMasteryDict):
+                if(champ in self.normMasteryDict and globalPickRate[role][champ] > 0.005):
                     self.finalPickDistribution[role][champ] = 0.65 * self.pickRateDict[role][champ] + 0.25 * self.normMasteryDict[champ] + 0.1 * globalPickRate[role][champ]
                 else:
                     self.finalPickDistribution[role][champ] = 0.65 * self.pickRateDict[role][champ] + 0.1 * globalPickRate[role][champ]
+            #normilize the probs
+            sumProb = sum(self.finalPickDistribution[role].values())
+            for champ in self.finalPickDistribution[role]:
+                self.finalPickDistribution[role][champ] = self.finalPickDistribution[role][champ] / sumProb
 
 
 """def banScore(numOfGames: int, winRate: float, tier: str, rank: int):
@@ -221,7 +208,7 @@ def mapToRoles(scoutReport):
     roleMapDict = dict()
 
     roles = list(scoutReport[list(scoutReport.keys())[0]].roleProbDict.keys())
-    bestScore = 0
+    bestScore = -1.0
     bestAssignment = list()
 
     for rolePerm in itertools.permutations(roles):
@@ -263,8 +250,6 @@ if __name__ == "__main__":
         "NA1"
     ]
     fileName = "scoutReport.json"
-    puuidsList = tagToPuuids(apiHandler, nameList, tagList)
-    pickRateDict = globalPickRate("matches.parquet")
     filePath = Path(fileName)
     if(filePath.exists()):
         with open(fileName, "r") as f:
@@ -275,6 +260,8 @@ if __name__ == "__main__":
         }
 
     else:
+        puuidsList = tagToPuuids(apiHandler, nameList, tagList)
+        pickRateDict = globalPickRate("matches.parquet")
         scoutReport = buildEnemyScoutReport(apiHandler, puuidsList, nameList, pickRateDict)
         with open(fileName, "w", encoding="utf-8") as f:
             json.dump(scoutReport, f, default=lambda o: o.__dict__, indent=4)
