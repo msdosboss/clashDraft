@@ -1,3 +1,5 @@
+import json
+import itertools
 from api import ChampionEntry
 from api import createChampionIds
 
@@ -11,20 +13,41 @@ DRAFT_ORDER = [
 ]
 
 class DraftState:
-    def __init__(self, champDict, teamSide: int = BLUE, bTop = None, bJg = None, bMid = None, bBot = None, bSup = None, rTop = None, rJg = None, rMid = None, rBot=None, rSup = None):
+    def __init__(self, champDict, allyChampPool: dict, allySide: int = BLUE, bTop = None, bJg = None, bMid = None, bBot = None, bSup = None, rTop = None, rJg = None, rMid = None, rBot=None, rSup = None):
         self.champDict = champDict
-        self.bTop = champDict[-1] if(bTop is None) else bTop
-        self.bJg = champDict[-1] if(bJg is None) else bJg
-        self.bMid = champDict[-1] if(bMid is None) else bMid
-        self.bBot = champDict[-1] if(bBot is None) else bBot
-        self.bSup = champDict[-1] if(bSup is None) else bSup
-        self.rTop = champDict[-1] if(rTop is None) else rTop
-        self.rJg = champDict[-1] if(rJg is None) else rJg
-        self.rMid = champDict[-1] if(rMid is None) else rMid
-        self.rBot = champDict[-1] if(rBot is None) else rBot
-        self.rSup = champDict[-1] if(rSup is None) else rSup
-        
-        self.teamSide = teamSide
+        self.nameToChampEntry = {v.name: v for v in champDict.values()}
+        self.blueTeam = {
+            "Top" : champDict[-1] if(bTop is None) else bTop,
+            "Jungle" : champDict[-1] if(bJg is None) else bJg,
+            "Mid" : champDict[-1] if(bMid is None) else bMid,
+            "Bot" : champDict[-1] if(bBot is None) else bBot,
+            "Sup" : champDict[-1] if(bSup is None) else bSup
+        }
+        self.redTeam = {
+            "Top" : champDict[-1] if(rTop is None) else rTop,
+            "Jungle" : champDict[-1] if(rJg is None) else rJg,
+            "Mid" : champDict[-1] if(rMid is None) else rMid,
+            "Bot" : champDict[-1] if(rBot is None) else rBot,
+            "Sup" : champDict[-1] if(rSup is None) else rSup
+        }
+        self.blueTeamPlayers = {
+            "Top" : None,
+            "Jungle" : None,
+            "Mid" : None,
+            "Bot" : None,
+            "Sup" : None
+        } 
+        self.redTeamPlayers = {
+            "Top" : None,
+            "Jungle" : None,
+            "Mid" : None,
+            "Bot" : None,
+            "Sup" : None
+        }
+
+        self.unavailable = set()
+        self.allyChampPool = allyChampPool
+        self.allySide = allySide
         self.bannedChamps = list()
         self.redPickedChamps = list()
         self.bluePickedChamps = list()
@@ -34,17 +57,90 @@ class DraftState:
         step = self.step
         side, action = DRAFT_ORDER[step]
         if(action == "BAN"):
-            self.bannedChamps.append(champApiId)
+            self.bannedChamps.append(self.champDict[champApiId])
         elif(action == "PICK" and side == BLUE):
-            if champApiId not in set(self.bannedChamps, self.redPickedChamps, self.bluePickedChamps):
-                self.bluePickedChamps.append(champApiId)
+            if champDict[champApiId] not in self.unavailable:
+                self.bluePickedChamps.append(self.champDict[champApiId])
             else:
                 print("Blue tried to pick champ that was banned or picked")
         elif(action == "PICK" and side == RED):
-            if champApiId not in set(self.bannedChamps, self.redPickedChamps, self.bluePickedChamps):
-                self.redPickedChamps.append(champApiId)
+            if champDict[champApiId] not in self.unavailable:
+                self.redPickedChamps.append(self.champDict[champApiId])
             else:
                 print("Red tried to pick champ that was banned or picked")
 
+        self.unavailable.add(self.champDict[champApiId])
         self.step += 1
 
+    def assignAlliesRoles(self):
+        selectedChamps = self.blueTeam if(self.allySide == BLUE) else self.redTeam
+        maxSumRoleScore = -1
+        roles = ["Top", "Jungle", "Mid", "Bot", "Sup"]
+        bestComp = {r: None for r in roles}
+        for rolePerm in itertools.permutations(roles):
+            sumRoleScore = 0
+            testComp = {r: None for r in roles}
+            isValidRoles = True
+            for player, role in zip(self.allyChampPool, rolePerm):
+                if(role not in player["roleOrder"]):
+                    isValidRoles = False
+                    break
+
+                roleScoreIndex = player["roleOrder"].index(role)
+                sumRoleScore += player["roleScore"][roleScoreIndex]
+                if(selectedChamps[role] != champDict[-1]):
+                    if(selectedChamps[role].name not in player[role]):
+                        isValidRoles = False
+                        break
+
+                    testComp[role] = player["Name"]
+
+            if(sumRoleScore > maxSumRoleScore and isValidRoles):
+                bestComp = testComp
+                maxSumRoleScore = sumRoleScore
+
+        if(self.allySide == BLUE):
+            self.blueTeamPlayers = bestComp
+        else:
+            self.redTeamPlayers = bestComp
+
+    def availableAllyPicks(self):
+        availablePicks = set()
+        assignedPicks = self.blueTeamPlayers if(self.allySide == BLUE) else self.redTeamPlayers 
+        print(assignedPicks)
+        for player in self.allyChampPool:
+            if(player["Name"] in assignedPicks.values()):
+                continue
+            for role in player["roleOrder"]:
+                if(assignedPicks[role] is not None):
+                    continue
+                for champ in player[role]:
+                    if(self.nameToChampEntry[champ] not in self.unavailable):
+                        availablePicks.add((role, champ))
+
+        return list(availablePicks)
+
+    def assignEnemyRoles(scoutReport, globalPickrate):
+        selectedChamps = self.bluePickedChamps if(self.allySide == RED) else self.redPickedChamps
+        maxSumRoleScore = -1
+        roles = ["Top", "Jungle", "Mid", "Bot", "Sup"]
+        bestComp = {r: self.champDict[-1] for r in roles}
+        for rolePerm in itertools.permutations(roles):
+            sumRoleScore = 0
+            testComp = {r: None for r in roles}
+            for playerReport, role in zip(self.scoutReport.values(), rolePerm):
+
+
+
+
+if __name__ == "__main__":
+    allyChampFileName = "championPool.json"
+    champDict = createChampionIds()
+    nameToChampEntry = {v.name: v for v in champDict.values()}
+    with open(allyChampFileName, "r", encoding="utf-8") as f:
+        allyChampPool = json.load(f)
+
+    draftState = DraftState(champDict, allyChampPool)
+    draftState.blueTeam["Mid"] = nameToChampEntry["Syndra"]
+    draftState.assignAlliesRoles()
+    print(draftState.availableAllyPicks())
