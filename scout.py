@@ -118,7 +118,7 @@ class IndividualReport:
 """
 
 #Returns Dict in form of dict[ROLE][APIID] (Not embeddingID)
-def globalPickRate(fileName: str):
+def loadGlobalPickRate(fileName: str):
     embeddingToApi = dict()
     for entry in champDict:
         embeddingToApi[champDict[entry].embeddingId] = entry
@@ -231,6 +231,15 @@ def tagToPuuids(apiHandler, nameList, tagList):
     return puuids
 
 
+def loadScoutReport(fileName):
+    with open(fileName, "r") as f:
+        rawData = json.load(f)
+    scoutReport = {
+        puuid: IndividualReport.from_dict(report_data)
+        for puuid, report_data in rawData.items()
+    }
+    return scoutReport
+
 
 if __name__ == "__main__":
     apiKey = loadKey("apiKey.txt")
@@ -252,16 +261,10 @@ if __name__ == "__main__":
     fileName = "scoutReport.json"
     filePath = Path(fileName)
     if(filePath.exists()):
-        with open(fileName, "r") as f:
-            rawData = json.load(f)
-        scoutReport = {
-            puuid: IndividualReport.from_dict(report_data)
-            for puuid, report_data in rawData.items()
-        }
-
+        scoutReport = loadScoutReport(fileName)
     else:
         puuidsList = tagToPuuids(apiHandler, nameList, tagList)
-        pickRateDict = globalPickRate("matches.parquet")
+        pickRateDict = loadGlobalPickRate("matches.parquet")
         scoutReport = buildEnemyScoutReport(apiHandler, puuidsList, nameList, pickRateDict)
         with open(fileName, "w", encoding="utf-8") as f:
             json.dump(scoutReport, f, default=lambda o: o.__dict__, indent=4)

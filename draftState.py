@@ -1,7 +1,12 @@
 import json
 import itertools
+import torch
+import math
 from api import ChampionEntry
 from api import createChampionIds
+from scout import loadGlobalPickRate
+from scout import loadScoutReport
+from scout import mapToRoles
 
 RED = 0
 BLUE = 1
@@ -53,19 +58,62 @@ class DraftState:
         self.bluePickedChamps = list()
         self.step = 0
 
-    def advanceState(self, champApiId):
+    def clone(self):
+        draftStateClone = DraftState(
+            self.champDict,
+            self.allyChampPool,
+            self.allySide,
+            self.blueTeam["Top"],
+            self.blueTeam["Jungle"],
+            self.blueTeam["Mid"],
+            self.blueTeam["Bot"],
+            self.blueTeam["Sup"],
+            self.redTeam["Top"],
+            self.redTeam["Jungle"],
+            self.redTeam["Mid"],
+            self.redTeam["Bot"],
+            self.redTeam["Sup"]
+        )
+        draftStateClone.blueTeamPlayers = self.blueTeamPlayers.copy()
+        draftStateClone.redTeamPlayers = self.redTeamPlayers.copy()
+        draftStateClone.unavailable = self.unavailable.copy()
+        draftStateClone.allySide = self.allySide
+        draftStateClone.bannedChamps = self.bannedChamps.copy()
+        draftStateClone.redPickedChamps = self.redPickedChamps.copy()
+        draftStateClone.bluePickedChamps = self.bluePickedChamps.copy()
+        draftStateClone.step = self.step
+        
+        return draftStateClone
+
+    def toTensor(self):
+        roles = ["Top", "Jungle", "Mid", "Bot", "Sup"]
+        blue = list()
+        red = list()
+        for role in roles:
+            blue.append(self.blueTeam[role].embeddingId)
+            red.append(self.redTeam[role].embeddingId)
+
+        blueTensor = torch.tensor(blue, dtype=torch.long)
+        redTensor = torch.tensor(red, dtype=torch.long)
+        return (blueTensor, redTensor)
+
+    def advanceState(self, champApiId, role : str = None):
         step = self.step
         side, action = DRAFT_ORDER[step]
         if(action == "BAN"):
             self.bannedChamps.append(self.champDict[champApiId])
         elif(action == "PICK" and side == BLUE):
-            if champDict[champApiId] not in self.unavailable:
+            if self.champDict[champApiId] not in self.unavailable:
                 self.bluePickedChamps.append(self.champDict[champApiId])
+                if(self.allySide == BLUE and role is not None):
+                    self.blueTeam[role] = self.champDict[champApiId]
             else:
                 print("Blue tried to pick champ that was banned or picked")
         elif(action == "PICK" and side == RED):
-            if champDict[champApiId] not in self.unavailable:
+            if self.champDict[champApiId] not in self.unavailable:
                 self.redPickedChamps.append(self.champDict[champApiId])
+                if(self.allySide == RED and role is not None):
+                    self.redTeam[role] = self.champDict[champApiId]
             else:
                 print("Red tried to pick champ that was banned or picked")
 
@@ -88,7 +136,7 @@ class DraftState:
 
                 roleScoreIndex = player["roleOrder"].index(role)
                 sumRoleScore += player["roleScore"][roleScoreIndex]
-                if(selectedChamps[role] != champDict[-1]):
+                if(selectedChamps[role] != self.champDict[-1]):
                     if(selectedChamps[role].name not in player[role]):
                         isValidRoles = False
                         break
@@ -107,7 +155,6 @@ class DraftState:
     def availableAllyPicks(self):
         availablePicks = set()
         assignedPicks = self.blueTeamPlayers if(self.allySide == BLUE) else self.redTeamPlayers 
-        print(assignedPicks)
         for player in self.allyChampPool:
             if(player["Name"] in assignedPicks.values()):
                 continue
@@ -120,15 +167,36 @@ class DraftState:
 
         return list(availablePicks)
 
-    def assignEnemyRoles(scoutReport, globalPickrate):
-        selectedChamps = self.bluePickedChamps if(self.allySide == RED) else self.redPickedChamps
-        maxSumRoleScore = -1
+    def assignEnemyRoles(self, scoutReport, globalPickRate):
+        rolesMappingList = mapToRoles(scoutReport)
+        # roleEntry is a tuple (puuid, name, role)
+        rolesMappingDict = {roleEntry[2]: roleEntry[0] for roleEntry in rolesMappingList}
+        selectedChamps = self.bluePickedChamps.copy() if(self.allySide == RED) else self.redPickedChamps.copy()
+        while(len(selectedChamps) < 5):
+            selectedChamps.append(self.champDict[-1])
+        maxSumRoleScore = float("-inf")
         roles = ["Top", "Jungle", "Mid", "Bot", "Sup"]
         bestComp = {r: self.champDict[-1] for r in roles}
-        for rolePerm in itertools.permutations(roles):
+        for champPerm in itertools.permutations(selectedChamps):
             sumRoleScore = 0
-            testComp = {r: None for r in roles}
-            for playerReport, role in zip(self.scoutReport.values(), rolePerm):
+            testComp = {r: self.champDict[-1] for r in roles}
+            for i, champ in enumerate(champPerm):
+                role = roles[i]
+                playerPuuid = rolesMappingDict[role]
+                if(champ == self.champDict[-1]):
+                    continue
+                testComp[role] = champ
+                prob = globalPickRate[role][champ.apiId] * 0.7 + scoutReport[playerPuuid].finalPickDistribution[role][champ.apiId] * 0.3
+                sumRoleScore += math.log(prob + 1e-6)
+
+            if(maxSumRoleScore < sumRoleScore):
+                maxSumRoleScore = sumRoleScore
+                bestComp = testComp
+
+        if(self.allySide == RED):
+            self.blueTeam = bestComp
+        else:
+            self.redTeam = bestComp
 
 
 
@@ -143,4 +211,15 @@ if __name__ == "__main__":
     draftState = DraftState(champDict, allyChampPool)
     draftState.blueTeam["Mid"] = nameToChampEntry["Syndra"]
     draftState.assignAlliesRoles()
-    print(draftState.availableAllyPicks())
+    #print(draftState.availableAllyPicks())
+    draftState.redPickedChamps.append(nameToChampEntry["Jinx"])
+    draftState.redPickedChamps.append(nameToChampEntry["Viego"])
+    draftState.redPickedChamps.append(nameToChampEntry["Garen"])
+    scoutReport = loadScoutReport("scoutReport.json")
+    globalPickRate = loadGlobalPickRate("matches.parquet")
+    draftState.assignEnemyRoles(scoutReport, globalPickRate)
+    print(draftState.redTeam)
+    for role in draftState.redTeam:
+        print(f"{role} : {draftState.redTeam[role].name}")
+    print(draftState.toTensor())
+    draftStateClone = draftState.clone()
