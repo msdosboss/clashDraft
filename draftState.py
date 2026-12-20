@@ -103,21 +103,21 @@ class DraftState:
         if(action == "BAN"):
             self.bannedChamps.append(self.champDict[champApiId])
         elif(action == "PICK" and side == BLUE):
-            if self.champDict[champApiId] not in self.unavailable:
+            if champApiId not in self.unavailable:
                 self.bluePickedChamps.append(self.champDict[champApiId])
                 if(self.allySide == BLUE and role is not None):
                     self.blueTeam[role] = self.champDict[champApiId]
             else:
                 print("Blue tried to pick champ that was banned or picked")
         elif(action == "PICK" and side == RED):
-            if self.champDict[champApiId] not in self.unavailable:
+            if champApiId not in self.unavailable:
                 self.redPickedChamps.append(self.champDict[champApiId])
                 if(self.allySide == RED and role is not None):
                     self.redTeam[role] = self.champDict[champApiId]
             else:
                 print("Red tried to pick champ that was banned or picked")
 
-        self.unavailable.add(self.champDict[champApiId])
+        self.unavailable.add(champApiId)
         self.step += 1
 
     def assignAlliesRoles(self):
@@ -162,7 +162,7 @@ class DraftState:
                 if(assignedPicks[role] is not None):
                     continue
                 for champ in player[role]:
-                    if(self.nameToChampEntry[champ] not in self.unavailable):
+                    if(self.nameToChampEntry[champ].apiId not in self.unavailable):
                         availablePicks.add((role, champ))
 
         return list(availablePicks)
