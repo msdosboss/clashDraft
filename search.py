@@ -103,7 +103,7 @@ def recommendPicks(model, draftState, scoutReport, roleMappingDict, champDict, n
                 leafState = childState.clone()
                 enemyRole = enemyMove[0]
                 enemyChampApiId = enemyMove[1]
-                leafState.advanceState(enemyChampApiId)
+                leafState.advanceState(enemyChampApiId, enemyRole)
                 leafNodes.append(leafState)
 
         leafScores = evaluateStates(model, leafNodes, draftState.allySide)
