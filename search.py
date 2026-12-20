@@ -92,6 +92,7 @@ def recommendPicks(model, draftState, scoutReport, roleMappingDict, champDict, n
 
     else:
         leafNodes = list()
+        leafMoves = list()
         k = 5
         for move in legalMoves:
             childState = draftState.clone()
@@ -106,30 +107,26 @@ def recommendPicks(model, draftState, scoutReport, roleMappingDict, champDict, n
                     leafState.advanceState(-1)
                 enemyRole = enemyMove[0]
                 enemyChampApiId = enemyMove[1]
+                # Refactored advanceState to allow an enemy pick to assign role
                 leafState.advanceState(enemyChampApiId, enemyRole)
                 leafNodes.append(leafState)
+                leafMoves.append(enemyMove)
 
         leafScores = evaluateStates(model, leafNodes, draftState.allySide)
         deltaWRs = list()
         expectedValues = list()
         worstThreats = list()
         for i, move in enumerate(legalMoves):
-            childState = draftState.clone()
-            role = move[0]
-            champApiId = childState.nameToChampEntry[move[1]].apiId
-            childState.advanceState(champApiId, role)
-            # list[(role, champApiId, prob)]
-            enemyMoves = getEnemyResponse(childState, scoutReport, roleMappingDict, champDict, k=k)
             minWinProb = float("inf")
             expectedValue = 0.0
             worstThreat = enemyMoves[0][1]
             for j in range(k):
                 winProb = leafScores[i * k + j]
-                pickProb = enemyMoves[j][2]
+                pickProb = leafMoves[i * k + j][2]
                 expectedValue += pickProb * winProb
                 if(winProb < minWinProb):
                     minWinProb = winProb
-                    worstThreat = enemyMoves[j][1]
+                    worstThreat = leafMoves[i * k + j][1]
             deltaWR = expectedValue - baseScore
             expectedValues.append(expectedValue)
             worstThreats.append(worstThreat)
@@ -138,7 +135,8 @@ def recommendPicks(model, draftState, scoutReport, roleMappingDict, champDict, n
         topIndices = sorted(range(len(deltaWRs)), key=lambda i: deltaWRs[i], reverse=True)[:n]
         topMoves = list()
         for index in topIndices:
-            topMoves.append(legalMoves[index])
+            # (role, champName, expectedValue, deltaWR, champDict[worstThreat].name)
+            topMoves.append((legalMoves[index][0], legalMoves[index][1], deltaWRs[index], champDict[worstThreats[index]].name))
 
         return topMoves
 
