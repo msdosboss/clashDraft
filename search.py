@@ -69,7 +69,8 @@ def recommendPicks(model, draftState, scoutReport, roleMappingDict, champDict, n
     baseScore = evaluateStates(model, [draftState], draftState.allySide)[0]
     # list[(role, championName)]
     legalMoves = draftState.availableAllyPicks()
-    if(draftState.step == 19 or DRAFT_ORDER[draftState.step + 1] == (draftState.allySide, "PICK")):
+    # 19 is last pick and 11 is pick before ban
+    if(draftState.step == 19 or draftState.step == 11 or DRAFT_ORDER[draftState.step + 1] == (draftState.allySide, "PICK")):
         stateChildren = list()
         for move in legalMoves:
             stateClone = draftState.clone()
@@ -101,6 +102,8 @@ def recommendPicks(model, draftState, scoutReport, roleMappingDict, champDict, n
             enemyMoves = getEnemyResponse(childState, scoutReport, roleMappingDict, champDict, k=k)
             for enemyMove in enemyMoves:
                 leafState = childState.clone()
+                while(DRAFT_ORDER[leafState.step][1] == "BAN"):
+                    leafState.advanceState(-1)
                 enemyRole = enemyMove[0]
                 enemyChampApiId = enemyMove[1]
                 leafState.advanceState(enemyChampApiId, enemyRole)
