@@ -156,6 +156,8 @@ class DraftState:
         else:
             self.redTeamPlayers = bestComp
 
+        return maxSumRoleScore
+
     def availableAllyPicks(self):
         availablePicks = set()
         assignedPicks = self.blueTeamPlayers if(self.allySide == BLUE) else self.redTeamPlayers 
@@ -167,7 +169,12 @@ class DraftState:
                     continue
                 for champ in player[role]:
                     if(self.nameToChampEntry[champ].apiId not in self.unavailable):
-                        availablePicks.add((role, champ))
+                        draftClone = self.clone()
+                        champApiId = draftClone.nameToChampEntry[champ].apiId
+                        draftClone.advanceState(champApiId, role)
+                        ret = self.assignAlliesRoles()
+                        if(ret != -1):
+                            availablePicks.add((role, champ))
 
         return list(availablePicks)
 
