@@ -93,7 +93,7 @@ def recommendPicks(model, draftState, scoutReport, roleMappingDict, champDict, n
     else:
         leafNodes = list()
         leafMoves = list()
-        k = 5
+        k = 10
         for move in legalMoves:
             childState = draftState.clone()
             role = move[0]

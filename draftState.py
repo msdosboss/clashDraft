@@ -18,9 +18,12 @@ DRAFT_ORDER = [
 ]
 
 class DraftState:
-    def __init__(self, champDict, allyChampPool: dict, allySide: int = BLUE, bTop = None, bJg = None, bMid = None, bBot = None, bSup = None, rTop = None, rJg = None, rMid = None, rBot=None, rSup = None):
+    def __init__(self, champDict, allyChampPool: dict, nameToChampEntry: dict = None, allySide: int = BLUE, bTop = None, bJg = None, bMid = None, bBot = None, bSup = None, rTop = None, rJg = None, rMid = None, rBot=None, rSup = None):
         self.champDict = champDict
-        self.nameToChampEntry = {v.name: v for v in champDict.values()}
+        if(nameToChampEntry is None):
+            self.nameToChampEntry = {v.name: v for v in champDict.values()}
+        else:
+            self.nameToChampEntry = nameToChampEntry
         self.blueTeam = {
             "Top" : champDict[-1] if(bTop is None) else bTop,
             "Jungle" : champDict[-1] if(bJg is None) else bJg,
@@ -62,6 +65,7 @@ class DraftState:
         draftStateClone = DraftState(
             self.champDict,
             self.allyChampPool,
+            self.nameToChampEntry,
             self.allySide,
             self.blueTeam["Top"],
             self.blueTeam["Jungle"],
